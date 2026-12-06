@@ -53,7 +53,7 @@ minato's
 | `ssl`, `ssl_options` | `ssl_options` are refused without `ssl => true` |
 | `channel_binding` | `prefer`, `require` or `disable` |
 | `auth` | the methods a server may ask for, such as `[scram_sha_256]` |
-| `parameters` | server settings sent when a connection starts, such as `#{<<"statement_timeout">> => <<"30s">>}` |
+| `parameters` | server settings sent when a connection starts, such as `#{~"statement_timeout" => ~"30s"}` |
 | `prepared_statements` | how many statements a connection keeps parsed; `0` behind a pooler that does not follow named statements |
 | `timeout` | the deadline of a statement that names none, 15 seconds unless set |
 | `connect_timeout`, `cancel_timeout` | |
@@ -62,12 +62,25 @@ minato's
 `{file, "/run/secrets/db"}` and `{env, "PGPASSWORD"}` are read on every
 connection attempt, so a `sys.config` can name where the password is rather
 than hold it, and a rotated secret reaches the next connection. Prefer the
-file: an environment variable is inherited by every program the node starts.
+file, with mode `0400` and owned by the node's user: an environment variable is
+inherited by every program the node starts.
 
 Without TLS that checks the server's certificate, minato answers neither an
 MD5 nor a cleartext password request unless `auth` lists it; cleartext is
-never sent without TLS. A server that only does MD5, reached over a network
-nobody else is on, needs `{auth, [md5]}`.
+never sent without TLS. An MD5 response seen on the wire is a salted digest
+that can be cracked offline, and PostgreSQL 18 deprecates MD5. Move the role
+to SCRAM (`SET password_encryption = 'scram-sha-256'`, then set its password
+again), or reach the server over TLS with `verify_peer`, under which MD5 is
+answered by default. Only a server that must stay on MD5, reached over a
+network nobody else is on, needs `{auth, [md5]}`.
+
+minato 2.0 hands back a server error without the values it quotes: `code`,
+`constraint`, `table`, `column` and the severities stay, `detail` and `hint`
+go, and `message` is `<<"redacted">>`. A changeset's `base` error built from a
+query error's message therefore reads `redacted`; match on `code` and
+`constraint` instead. `{minato, [{log_values, true}]}` brings the whole error
+back, for a development node or an incident. kura's `telemetry_error_detail`
+does not.
 
 For a server on a network anybody else is on, minato's
 [security guide](https://github.com/Taure/minato/blob/main/guides/security.md) recommends all
@@ -95,13 +108,19 @@ It is sent in the startup message, and the session reset a connection gets
 when it goes back to the pool returns to it, so a statement cannot leave it
 changed for the next borrower. A per-call `timeout` cancels a statement only
 while the process that sent it is alive; `statement_timeout` here is what the
-server enforces on its own.
+server enforces on its own. `user`, `database`, `password` and `options`
+cannot be set there, and `client_encoding` and `standard_conforming_strings`
+only to `UTF8` and `on`, which kura's quoting and minato's codecs assume.
 
-A repo's configuration holds kura's own settings too, such as `log`,
-`max_page_size` and `pool`, and those are passed over. Any other key is
-refused with `{error, {invalid_option, Key}}`, so a misspelt
-`channel_binding` stops the pool from starting rather than leaving the
-default in force.
+Keys kura reads itself are passed over: `pool`, `dialect` and the other repo
+keys, and, because the flat `{kura, [{repo, Repo}, ...]}` form hands a pool
+kura's whole application environment, the environment settings such as `log`
+and `max_page_size`. Those take effect only in the environment, not inside a
+`repos` map. pgo's `queue_target` and `queue_interval` are passed over too. Any
+other key is refused with `{error, {invalid_option, Key}}`, so a misspelt
+`channel_binding` stops the pool from starting rather than leaving the default
+in force. A key that is not an atom is refused as `not_an_atom`, never by
+itself, since a map of secrets read the wrong way round has them as its keys.
 
 ## Transactions
 
