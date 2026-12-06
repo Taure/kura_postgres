@@ -93,16 +93,48 @@ a_pool_given_username_is_started_test() ->
 
 %% kura hands a pool module everything in the repo's config, and minato
 %% refuses a key it has no option by.
-what_is_not_a_connection_setting_stays_out_test() ->
+what_kura_reads_itself_stays_out_test() ->
     Config = ?CONFIG,
     {ok, Connection} = kura_pool_minato:connection(Config#{
         max_page_size => 100,
         log => true,
         queue_target => 50,
         queue_interval => 1000,
-        ~"a key that is no atom" => 1
+        dialect => kura_dialect_pg,
+        strict_locks => true,
+        migration_lock_timeout => 5000
     }),
     ?assertEqual([database, host, password, port, user], lists:sort(maps:keys(Connection))).
+
+a_key_nothing_reads_is_refused_test_() ->
+    Config = ?CONFIG,
+    [
+        ?_assertEqual(
+            {error, {invalid_option, Key}}, kura_pool_minato:connection(Config#{Key => 1})
+        )
+     || Key <- [paramaters, statement_timeout, ~"a key that is no atom"]
+    ].
+
+a_key_nothing_reads_starts_no_pool_test() ->
+    refused_before_starting(paramaters, #{paramaters => #{}}).
+
+the_parameters_reach_the_server_test() ->
+    Name = kura_pool_minato_parameters_test,
+    Config = ?CONFIG,
+    {ok, _Pid} = kura_pool_minato:start_pool(Name, Config#{
+        pool_size => 1, parameters => #{~"statement_timeout" => ~"1234"}
+    }),
+    try
+        ?assertEqual(ok, wait_for_ready(Name, 5000)),
+        {ok, Holder, Token} = kura_pool_minato:checkout(Name, #{}),
+        ?assertMatch(
+            #{rows := [{~"1234ms"}]},
+            kura_pool_minato:run(Holder, ~"SHOW statement_timeout", [], #{})
+        ),
+        ok = kura_pool_minato:checkin(Name, Token)
+    after
+        kura_pool_minato:stop_pool(Name)
+    end.
 
 a_name_minato_keeps_for_itself_starts_no_pool_test_() ->
     [
@@ -125,6 +157,7 @@ the_settings_minato_takes_reach_it_test() ->
         ssl_options => [{verify, verify_peer}],
         channel_binding => require,
         auth => [scram_sha_256],
+        parameters => #{~"statement_timeout" => ~"5s"},
         prepared_statements => 0,
         connect_timeout => 3000,
         timeout => 20000,

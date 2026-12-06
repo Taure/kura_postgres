@@ -73,6 +73,58 @@ it from.
 
 -define(CALL_TIMEOUT, 30000).
 
+-define(CONNECTION_KEYS, [
+    host,
+    hostname,
+    port,
+    database,
+    user,
+    username,
+    password,
+    ssl,
+    ssl_options,
+    socket_options,
+    connect_timeout,
+    timeout,
+    cancel_timeout,
+    transport,
+    channel_binding,
+    auth,
+    prepared_statements,
+    parameters
+]).
+
+%% What kura itself reads from a repo's config or its application env, which
+%% reaches a pool too: the flat `{kura, [{repo, Repo}]}` form hands a pool the
+%% whole env, and `ensure_database/1` the whole config.
+-define(KURA_KEYS, [
+    backend,
+    dialect,
+    pool,
+    pool_size,
+    pool_module,
+    driver_module,
+    read_only,
+    replicas,
+    uuid_version,
+    require_tenant,
+    encryption,
+    keyring,
+    encryption_write_format,
+    strict_assoc_cast,
+    strict_locks,
+    telemetry_error_detail,
+    max_page_size,
+    log,
+    migration_lock_timeout,
+    ensure_database,
+    migration_pool_ready_timeout,
+    migration_pool_ready_interval,
+    pg_types,
+    queue_target,
+    queue_interval
+]).
+
 -define(OPEN_TRANSACTION, ~"BEGIN; SET LOCAL kura.txn = '1'").
 -define(MARKER, ~"SELECT current_setting('kura.txn', true)").
 
@@ -138,15 +190,20 @@ option survives the translation.
 
 So are the settings that decide how a connection is secured and what it
 keeps, each as minato documents it: `ssl`, `ssl_options`, `channel_binding`,
-`auth`, `prepared_statements`, `socket_options`, `timeout`, `connect_timeout`
-and `cancel_timeout`. `channel_binding => require` with `auth =>
-[scram_sha_256]` and `ssl => true` is what minato recommends towards a server
-on a network anybody else is on, and `prepared_statements => 0` is what a
-pooler that does not follow named statements needs.
+`auth`, `parameters`, `prepared_statements`, `socket_options`, `timeout`,
+`connect_timeout` and `cancel_timeout`. `parameters` is the place for a setting
+the application relies on, such as `statement_timeout`: it is sent when the
+connection starts, and a session reset returns to it. `channel_binding =>
+require` with `auth => [scram_sha_256]` and `ssl => true` is what minato
+recommends towards a server on a network anybody else is on, and
+`prepared_statements => 0` is what a pooler that does not follow named
+statements needs.
 
 The connection settings are checked with `minato_conn:validate/1` before
 anything is started, and a `pool_size` that is not a positive integer is
-refused with them: `{error, {invalid_option, Key}}`. `Key` is `pool_size`, or
+refused with them: `{error, {invalid_option, Key}}`. So is a key that is
+neither one of these nor one kura reads itself, which is how a misspelt
+setting is caught rather than left out. `Key` is `pool_size`, or
 minato's name for a connection setting, which is `host` for `hostname` and
 `user` for `username`. A `prepared_statements` that is not a whole number
 from 0 up is refused the same way. minato would refuse the same settings in
@@ -178,9 +235,19 @@ started({ok, Pid}) when is_pid(Pid) -> {ok, Pid};
 started({error, Reason}) -> {error, Reason}.
 
 -doc false.
--spec connection(map()) -> {ok, minato_conn:opts()} | {error, {invalid_option, atom()}}.
+-spec connection(map()) -> {ok, minato_conn:opts()} | {error, {invalid_option, term()}}.
 connection(Opts) ->
-    Connection = maps:fold(fun connection/3, #{}, Opts),
+    case lists:sort([Key || Key := _Value <- Opts, not known(Key)]) of
+        [Key | _More] -> {error, {invalid_option, Key}};
+        [] -> validated(maps:fold(fun connection/3, #{}, Opts))
+    end.
+
+-spec known(term()) -> boolean().
+known(Key) ->
+    lists:member(Key, ?CONNECTION_KEYS) orelse lists:member(Key, ?KURA_KEYS).
+
+-spec validated(map()) -> {ok, minato_conn:opts()} | {error, {invalid_option, term()}}.
+validated(Connection) ->
     case statements_bounded(Connection) andalso minato_conn:validate(Connection) of
         false -> {error, {invalid_option, prepared_statements}};
         ok -> {ok, Connection};
@@ -483,7 +550,7 @@ call(Holder, Message, Timeout) ->
 %% kura options to minato options
 %%----------------------------------------------------------------------
 
--spec translate(map()) -> {ok, minato_pool:opts()} | {error, {invalid_option, atom()}}.
+-spec translate(map()) -> {ok, minato_pool:opts()} | {error, {invalid_option, term()}}.
 translate(Opts) ->
     case {maps:get(pool_size, Opts, 10), connection(Opts)} of
         {Size, {ok, Connection}} when is_integer(Size), Size >= 1 ->
@@ -507,8 +574,6 @@ connection(password, Value, Connection) -> Connection#{password => password(Valu
 connection(ssl, Value, Connection) -> Connection#{ssl => Value};
 connection(ssl_options, Value, Connection) -> Connection#{ssl_options => Value};
 connection(socket_options, Value, Connection) -> Connection#{socket_options => Value};
-connection(queue_target, _Value, Connection) -> Connection;
-connection(queue_interval, _Value, Connection) -> Connection;
 connection(connect_timeout, Value, Connection) -> Connection#{connect_timeout => Value};
 connection(timeout, Value, Connection) -> Connection#{timeout => Value};
 connection(cancel_timeout, Value, Connection) -> Connection#{cancel_timeout => Value};
@@ -516,7 +581,8 @@ connection(transport, Value, Connection) -> Connection#{transport => Value};
 connection(channel_binding, Value, Connection) -> Connection#{channel_binding => Value};
 connection(auth, Value, Connection) -> Connection#{auth => Value};
 connection(prepared_statements, Value, Connection) -> Connection#{prepared_statements => Value};
-connection(_Key, _Value, Connection) -> Connection.
+connection(parameters, Value, Connection) -> Connection#{parameters => Value};
+connection(_Kura, _Value, Connection) -> Connection.
 
 -spec password(dynamic()) -> binary() | fun(() -> binary()).
 password(Value) when is_function(Value, 0) -> Value;
