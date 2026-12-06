@@ -178,7 +178,9 @@ out.
 kura's options are translated to minato's: `pool_size` becomes `size`, and the
 connection settings are gathered under `connection`. `host`, `user`, `password`
 and `database` are accepted as strings or binaries, because kura configuration
-in the wild is written both ways.
+in the wild is written both ways. `password` may also be `{env, Name}` or
+`{file, Path}`, which minato reads on every connection attempt, so a config
+file need not hold the password itself.
 
 A pool needs `user` (or `username`). Without it `start_pool/2` returns
 `{error, {missing_option, user}}` and starts nothing, where minato would
@@ -584,8 +586,11 @@ connection(prepared_statements, Value, Connection) -> Connection#{prepared_state
 connection(parameters, Value, Connection) -> Connection#{parameters => Value};
 connection(_Kura, _Value, Connection) -> Connection.
 
--spec password(dynamic()) -> binary() | fun(() -> binary()).
+-spec password(dynamic()) ->
+    binary() | fun(() -> binary()) | {env, string()} | {file, file:filename_all()}.
 password(Value) when is_function(Value, 0) -> Value;
+password({env, _Name} = Where) -> Where;
+password({file, _Path} = Where) -> Where;
 password(Value) -> binary(Value).
 
 -spec text(dynamic()) -> string().

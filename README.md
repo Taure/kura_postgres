@@ -48,7 +48,7 @@ minato's
 | `port` | |
 | `database` | |
 | `user` (or `username`) | required for a pool |
-| `password` | text, or a fun of no arguments that returns it |
+| `password` | text, a fun of no arguments that returns it, `{file, Path}` or `{env, Name}` |
 | `pool_size` | minato's `size`, 10 unless set |
 | `ssl`, `ssl_options` | `ssl_options` are refused without `ssl => true` |
 | `channel_binding` | `prefer`, `require` or `disable` |
@@ -58,6 +58,16 @@ minato's
 | `timeout` | the deadline of a statement that names none, 15 seconds unless set |
 | `connect_timeout`, `cancel_timeout` | |
 | `socket_options`, `transport` | |
+
+`{file, "/run/secrets/db"}` and `{env, "PGPASSWORD"}` are read on every
+connection attempt, so a `sys.config` can name where the password is rather
+than hold it, and a rotated secret reaches the next connection. Prefer the
+file: an environment variable is inherited by every program the node starts.
+
+Without TLS that checks the server's certificate, minato answers neither an
+MD5 nor a cleartext password request unless `auth` lists it; cleartext is
+never sent without TLS. A server that only does MD5, reached over a network
+nobody else is on, needs `{auth, [md5]}`.
 
 For a server on a network anybody else is on, minato's
 [security guide](https://github.com/Taure/minato/blob/main/guides/security.md) recommends all

@@ -118,6 +118,32 @@ a_key_nothing_reads_is_refused_test_() ->
 a_key_nothing_reads_starts_no_pool_test() ->
     refused_before_starting(paramaters, #{paramaters => #{}}).
 
+%% A config can name where the password is, and minato reads it there.
+a_password_named_by_where_it_is_logs_in_test_() ->
+    Path = filename:join(filename:basedir(user_cache, "kura_postgres"), "password"),
+    ok = filelib:ensure_dir(Path),
+    ok = file:write_file(Path, ~"root\n"),
+    true = os:putenv("KURA_POSTGRES_TEST_PASSWORD", "root"),
+    [
+        {Label, fun() ->
+            Name = kura_pool_minato_password_test,
+            Config = ?CONFIG,
+            {ok, _Pid} = kura_pool_minato:start_pool(Name, Config#{
+                pool_size => 1, password => Where
+            }),
+            try
+                {ok, Holder, Token} = kura_pool_minato:checkout(Name, #{timeout => 2000}),
+                ?assertMatch(#{rows := [_]}, kura_pool_minato:run(Holder, ~"SELECT 1", [], #{})),
+                ok = kura_pool_minato:checkin(Name, Token)
+            after
+                kura_pool_minato:stop_pool(Name)
+            end
+        end}
+     || {Label, Where} <- [
+            {"file", {file, Path}}, {"env", {env, "KURA_POSTGRES_TEST_PASSWORD"}}
+        ]
+    ].
+
 the_parameters_reach_the_server_test() ->
     Name = kura_pool_minato_parameters_test,
     Config = ?CONFIG,
