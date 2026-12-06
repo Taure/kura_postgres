@@ -53,6 +53,7 @@ minato's
 | `ssl`, `ssl_options` | `ssl_options` are refused without `ssl => true` |
 | `channel_binding` | `prefer`, `require` or `disable` |
 | `auth` | the methods a server may ask for, such as `[scram_sha_256]` |
+| `parameters` | server settings sent when a connection starts, such as `#{<<"statement_timeout">> => <<"30s">>}` |
 | `prepared_statements` | how many statements a connection keeps parsed; `0` behind a pooler that does not follow named statements |
 | `timeout` | the deadline of a statement that names none, 15 seconds unless set |
 | `connect_timeout`, `cancel_timeout` | |
@@ -78,9 +79,19 @@ started or connected to. `kura_repo_worker:start/1` and `kura_db:start_pool/1` r
 `prepared_statements` that is not a whole number from 0 up. `port`,
 `transport` and `socket_options` are not checked before the pool starts.
 
-Only the keys in the table are read. A repo's configuration holds kura's own
-settings too, so a key this backend does not know is passed over, not
-refused: a misspelt `channel_binding` leaves the default in force.
+`parameters` is where a setting the application relies on belongs, such as
+`statement_timeout`, `idle_in_transaction_session_timeout` or `search_path`.
+It is sent in the startup message, and the session reset a connection gets
+when it goes back to the pool returns to it, so a statement cannot leave it
+changed for the next borrower. A per-call `timeout` cancels a statement only
+while the process that sent it is alive; `statement_timeout` here is what the
+server enforces on its own.
+
+A repo's configuration holds kura's own settings too, such as `log`,
+`max_page_size` and `pool`, and those are passed over. Any other key is
+refused with `{error, {invalid_option, Key}}`, so a misspelt
+`channel_binding` stops the pool from starting rather than leaving the
+default in force.
 
 ## Transactions
 
