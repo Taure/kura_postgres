@@ -91,6 +91,19 @@ a_pool_given_username_is_started_test() ->
     _ = kura_pool_minato:stop_pool(Name),
     ok.
 
+every_kura_key_is_taken_test() ->
+    Config = #{user => ~"u", database => ~"d"},
+    Keys = kura_pool_minato:kura_keys(),
+    ?assert(lists:member(pool_size, Keys)),
+    ?assert(lists:member(queue_target, Keys)),
+    ?assertEqual([], [
+        Key
+     || Key <- [host, port, user, password, database, ssl], lists:member(Key, Keys)
+    ]),
+    ?assertEqual(
+        {ok, Config}, kura_pool_minato:connection(maps:merge(maps:from_keys(Keys, x), Config))
+    ).
+
 %% kura hands a pool module everything in the repo's config, and minato
 %% refuses a key it has no option by.
 %% The flat `{kura, [{repo, Repo}]}` form hands a pool kura's whole

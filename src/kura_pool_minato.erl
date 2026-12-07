@@ -47,7 +47,7 @@ transaction and resets the session before it lends the connection again.
 ]).
 
 -export([open_transaction/1, run/4, run_in_transaction/4, transaction_conn/1, in_transaction/2]).
--export([connection/1]).
+-export([connection/1, kura_keys/0]).
 
 -ifdef(TEST).
 -export([marked/2]).
@@ -268,10 +268,21 @@ connection(Opts) ->
         [] -> validated(maps:fold(fun connection/3, #{}, Opts))
     end.
 
+-doc """
+The keys of a repo's configuration that kura reads, or that a configuration
+carried over from pgo may still hold, and minato does not: `pool_size` or
+`encryption`, say. `start_pool/2` takes them beside the connection settings.
+A library that is handed a repo's configuration to open its own connection
+reads this to leave them out, so a key a later kura_postgres adds is not
+refused there.
+""".
+-spec kura_keys() -> [atom()].
+kura_keys() ->
+    ?KURA_KEYS ++ ?LEGACY_KEYS.
+
 -spec known(term()) -> boolean().
 known(Key) ->
-    lists:member(Key, ?CONNECTION_KEYS) orelse lists:member(Key, ?KURA_KEYS) orelse
-        lists:member(Key, ?LEGACY_KEYS).
+    lists:member(Key, ?CONNECTION_KEYS) orelse lists:member(Key, kura_keys()).
 
 -spec validated(map()) -> {ok, minato_conn:opts()} | {error, {invalid_option, term()}}.
 validated(Connection) ->
