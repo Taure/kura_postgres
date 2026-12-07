@@ -17,6 +17,7 @@ with_pool_test_() ->
             {"declares kura_driver behaviour", fun declares_behaviour/0},
             {"query/5 leases a conn and runs SQL", fun query_leases_and_runs/0},
             {"query_on/4 runs SQL on an explicit conn", fun query_on_explicit_conn/0},
+            {"an undefined parameter is NULL", fun undefined_is_null/0},
             {"transaction/3 wraps fun and routes inner queries to tx conn",
                 fun transaction_routes_inner_queries/0},
             {"transaction/3 rolls back on error", fun transaction_rollback/0},
@@ -174,6 +175,22 @@ declares_behaviour() ->
 query_leases_and_runs() ->
     Result = kura_driver_minato:query(kura_pool_minato, ?POOL, ~"SELECT 1::integer AS n", [], #{}),
     ?assertMatch(#{rows := [_], num_rows := 1}, Result).
+
+undefined_is_null() ->
+    SQL = ~"SELECT $1::integer IS NULL AS a, $2::text IS NULL AS b, $3::integer AS c",
+    Null = #{a => true, b => true, c => 7},
+    ?assertMatch(
+        #{rows := [Null]},
+        kura_driver_minato:query(kura_pool_minato, ?POOL, SQL, [undefined, undefined, 7], #{})
+    ),
+    {ok, Conn, Token} = kura_pool_minato:checkout(?POOL, #{}),
+    try
+        ?assertMatch(
+            #{rows := [Null]}, kura_driver_minato:query_on(Conn, SQL, [null, undefined, 7], #{})
+        )
+    after
+        kura_pool_minato:checkin(?POOL, Token)
+    end.
 
 query_on_explicit_conn() ->
     {ok, Conn, Token} = kura_pool_minato:checkout(?POOL, #{}),

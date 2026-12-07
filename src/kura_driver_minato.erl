@@ -122,11 +122,18 @@ that stops reading costs the connection after the repo's `timeout`, which a
 -doc """
 Run a statement on a pool, or on the transaction this process is inside.
 
+A top-level parameter that is `undefined` is sent as NULL, as `null` is,
+the way kura's write path reads it. A predicate that lets NULL through,
+`$1 IS NULL OR owner_id = $1` or `IS NOT DISTINCT FROM $1`, then matches
+as it would for NULL, where it used to fail; check such a value before it
+is bound.
+
 Inside a transaction, a statement that ends it, or one run after it has ended,
 raises `error({kura_driver_minato, transaction_ended_by_statement})`.
 """.
 -spec query(module(), kura_pool:name(), iodata(), [term()], map()) -> dynamic().
-query(_PoolMod, Pool, SQL, Params, Opts) ->
+query(_PoolMod, Pool, SQL, Given, Opts) ->
+    Params = nulls(Given),
     case kura_pool_minato:transaction_conn(Pool) of
         undefined ->
             answered(minato:query(Pool, SQL, Params, decoding(Opts)));
@@ -135,7 +142,8 @@ query(_PoolMod, Pool, SQL, Params, Opts) ->
     end.
 
 -doc """
-Run a statement on a connection the caller checked out.
+Run a statement on a connection the caller checked out. An `undefined`
+parameter is sent as NULL, as in `query/5`.
 
 With `transaction => starts`, `SQL` is a plain `BEGIN`: the driver opens the
 transaction with its own, marked as `transaction/4` marks its own, and does not
@@ -144,7 +152,8 @@ ends that transaction, or one run after it has ended, raises
 `error({kura_driver_minato, transaction_ended_by_statement})`.
 """.
 -spec query_on(kura_pool:conn(), iodata(), [term()], map()) -> dynamic().
-query_on(Holder, SQL, Params, Opts) when is_pid(Holder) ->
+query_on(Holder, SQL, Given, Opts) when is_pid(Holder) ->
+    Params = nulls(Given),
     case maps:get(transaction, Opts, none) of
         starts ->
             kura_pool_minato:open_transaction(Holder);
@@ -435,6 +444,15 @@ decoding(Opts) ->
         column_name_as_atom => lists:member(column_name_as_atom, Decode),
         numeric_format => maps:get(numeric_format, Opts, float)
     }.
+
+%% minato reads only `null` as NULL; kura's write path takes `undefined` too.
+-spec nulls([term()]) -> [term()].
+nulls(Params) ->
+    [null_for_undefined(Param) || Param <- Params].
+
+-spec null_for_undefined(term()) -> term().
+null_for_undefined(undefined) -> null;
+null_for_undefined(Param) -> Param.
 
 -spec quoted(binary()) -> binary().
 quoted(Name) ->
