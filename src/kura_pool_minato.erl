@@ -269,11 +269,12 @@ connection(Opts) ->
     end.
 
 -doc """
-The keys of a repo's configuration that kura reads and minato does not, such
-as `pool_size` or `encryption`. `start_pool/2` takes them beside the
-connection settings. A library that is handed a repo's configuration to open
-its own connection reads this to leave them out, so a key a later kura adds is
-not refused there.
+The keys of a repo's configuration that kura reads, or that a configuration
+carried over from pgo may still hold, and minato does not: `pool_size` or
+`encryption`, say. `start_pool/2` takes them beside the connection settings.
+A library that is handed a repo's configuration to open its own connection
+reads this to leave them out, so a key a later kura_postgres adds is not
+refused there.
 """.
 -spec kura_keys() -> [atom()].
 kura_keys() ->
