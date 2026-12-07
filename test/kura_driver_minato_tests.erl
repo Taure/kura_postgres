@@ -36,6 +36,7 @@ ensure_database_test_() ->
     {setup, fun setup/0, fun teardown/1, fun(_) ->
         {foreach, fun() -> dropped(made_database()) end, fun(_) -> dropped(made_database()) end, [
             {"a config that names no database is left alone", fun no_database_named/0},
+            {"a name beyond ASCII is the one the pool connects to", fun unicode_name/0},
             {"a missing database is created and an existing one is kept",
                 fun missing_database_is_created/0},
             {"ssl in the config is asked of the server", fun ssl_comes_from_the_config/0},
@@ -400,6 +401,20 @@ unknown_key_refused() ->
 no_database_named() ->
     ?assertEqual(ok, kura_driver_minato:ensure_database(maps:remove(database, ?CONFIG))),
     ?assertNot(exists(made_database())).
+
+unicode_name() ->
+    Name = <<(made_database())/binary, "_å"/utf8>>,
+    try
+        ?assertEqual(
+            ok,
+            kura_driver_minato:ensure_database(
+                config(#{database => unicode:characters_to_list(Name)})
+            )
+        ),
+        ?assert(exists(Name))
+    after
+        dropped(Name)
+    end.
 
 missing_database_is_created() ->
     Config = config(#{database => made_database()}),

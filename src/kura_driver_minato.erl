@@ -229,7 +229,7 @@ A config `kura_pool_minato:start_pool/2` would refuse answers
 -spec ensure_database(map()) -> ok | {error, term()}.
 ensure_database(Config) ->
     case Config of
-        #{database := Database} -> ensured(Config, binary(Database));
+        #{database := _Database} -> ensured(Config);
         #{} -> ok
     end.
 
@@ -376,11 +376,16 @@ opened(Holder) ->
 %% Creating the database
 %%----------------------------------------------------------------------
 
--spec ensured(map(), binary()) -> ok | {error, term()}.
-ensured(Config, Database) ->
+%% The name is the one the pool connects to, as `kura_pool_minato` reads it.
+-spec ensured(map()) -> ok | {error, term()}.
+ensured(Config) ->
     case kura_pool_minato:connection(with_user(Config)) of
-        {ok, Connection} -> reached(Connection, Database);
-        {error, Reason} -> {error, Reason}
+        {ok, #{database := Database} = Connection} when is_binary(Database) ->
+            reached(Connection, Database);
+        {ok, _NoName} ->
+            {error, {invalid_option, database}};
+        {error, Reason} ->
+            {error, Reason}
     end.
 
 -spec reached(minato_conn:opts(), binary()) -> ok | {error, term()}.
@@ -453,8 +458,3 @@ null_for_undefined(Param) -> Param.
 quoted(Name) ->
     Escaped = binary:replace(Name, ~"\"", ~"\"\"", [global]),
     <<$", Escaped/binary, $">>.
-
--spec binary(dynamic()) -> binary().
-binary(Value) when is_list(Value) -> list_to_binary(Value);
-binary(Value) when is_atom(Value) -> atom_to_binary(Value);
-binary(Value) -> Value.
