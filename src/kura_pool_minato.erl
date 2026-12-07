@@ -289,6 +289,13 @@ parameters_checked(Connection) ->
 
 -spec minato_validated(map()) -> {ok, minato_conn:opts()} | {error, {invalid_option, term()}}.
 minato_validated(Connection) ->
+    case [Key || Key := Value <- maps:with([user, database], Connection), not is_binary(Value)] of
+        [Key | _More] -> {error, {invalid_option, Key}};
+        [] -> minato_checked(Connection)
+    end.
+
+-spec minato_checked(map()) -> {ok, minato_conn:opts()} | {error, {invalid_option, term()}}.
+minato_checked(Connection) ->
     case minato_conn:validate(Connection) of
         ok -> {ok, Connection};
         {error, Reason} -> {error, Reason}
@@ -645,21 +652,23 @@ connection(prepared_statements, Value, Connection) -> Connection#{prepared_state
 connection(parameters, Value, Connection) -> Connection#{parameters => Value};
 connection(_Kura, _Value, Connection) -> Connection.
 
-%% The password is handed to minato unconverted, an atom apart: minato seals
-%% it and refuses one that is not text without the value, where a failed
-%% conversion here would raise with the password in its arguments.
+%% The password is handed to minato unconverted: minato seals it and refuses
+%% one that is not text without the value, where a failed conversion here
+%% would raise with the password in its arguments. An atom is refused too, so
+%% that `os:getenv/1`'s `false` is not taken for a password.
 -spec password(dynamic()) -> dynamic().
 password({env, Name}) -> {env, text(Name)};
 password({file, Path}) when is_atom(Path) -> {file, atom_to_list(Path)};
-password(Value) when is_atom(Value) -> atom_to_binary(Value);
 password(Value) -> Value.
 
 -spec text(dynamic()) -> dynamic().
 text(Value) when is_atom(Value) -> atom_to_list(Value);
 text(Value) when is_binary(Value) ->
-    case unicode:characters_to_list(Value) of
+    try unicode:characters_to_list(Value) of
         Text when is_list(Text) -> Text;
         _NotText -> Value
+    catch
+        error:badarg -> Value
     end;
 text(Value) ->
     Value.
@@ -667,9 +676,11 @@ text(Value) ->
 -spec utf8(dynamic()) -> dynamic().
 utf8(Value) when is_atom(Value) -> atom_to_binary(Value);
 utf8(Value) when is_list(Value) ->
-    case unicode:characters_to_binary(Value) of
+    try unicode:characters_to_binary(Value) of
         Text when is_binary(Text) -> Text;
         _NotText -> Value
+    catch
+        error:badarg -> Value
     end;
 utf8(Value) ->
     Value.

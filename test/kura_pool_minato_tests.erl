@@ -203,8 +203,7 @@ password_handed_on_test_() ->
             {{env, <<"PGä"/utf8>>}, {env, "PGä"}},
             {{env, 'PGPASSWORD'}, {env, "PGPASSWORD"}},
             {{file, 'secret.txt'}, {file, "secret.txt"}},
-            {"päss€", "päss€"},
-            {secret, ~"secret"}
+            {"päss€", "päss€"}
         ]
     ].
 
@@ -217,8 +216,47 @@ password_not_text_test_() ->
             {error, {invalid_option, password}},
             kura_pool_minato:connection(Config#{password => Password})
         )
-     || Password <- [improper(), [16#110000, $x], [~"sec", ret]]
+     || Password <- [improper(), [16#110000, $x], [~"sec", ret], false, undefined, secret]
     ].
+
+names_not_text_test_() ->
+    Config = ?CONFIG,
+    [
+        ?_assertEqual(
+            {error, {invalid_option, Key}}, kura_pool_minato:connection(Config#{Key => Value})
+        )
+     || {Key, Value} <- [
+            {user, [$a | not_a_list()]},
+            {user, [~"a", b]},
+            {database, [$d | not_a_list()]},
+            {database, [16#110000]}
+        ]
+    ].
+
+%% A refused password starts no pool, and no log event carries it.
+password_not_logged_test() ->
+    Name = kura_pool_minato_refused_test,
+    Config = ?CONFIG,
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => self()}),
+    try
+        [
+            ?assertEqual(
+                {error, {invalid_option, password}},
+                kura_pool_minato:start_pool(Name, Config#{pool_size => 1, password => Password})
+            )
+         || Password <- [[16#110000 | "tok-SECRET"], ["tok-SECRET" | not_a_list()]]
+        ],
+        ?assertEqual(undefined, whereis(Name))
+    after
+        ok = logger:remove_handler(?MODULE)
+    end,
+    ?assertEqual(nomatch, string:find(io_lib:format("~0tp", [logged()]), "tok-SECRET")).
+
+logged() ->
+    receive
+        {logged, Event} -> [Event | logged()]
+    after 100 -> []
+    end.
 
 improper() -> [$s, $e, $c | not_a_list()].
 
@@ -472,10 +510,12 @@ a_repo_with_a_refused_setting_is_told_which_test() ->
         kura_db:stop_pool(Repo)
     end.
 
-log(#{msg := {report, #{label := {proc_lib, crash}} = Report}}, #{config := Collector}) ->
+log(#{msg := {report, #{label := {proc_lib, crash}} = Report}} = Event, #{config := Collector}) ->
     Collector ! {crash_report, Report},
+    Collector ! {logged, Event},
     ok;
-log(_Event, _Config) ->
+log(Event, #{config := Collector}) ->
+    Collector ! {logged, Event},
     ok.
 
 crash_reports() ->
