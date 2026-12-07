@@ -140,7 +140,7 @@ kura_keys_skipped_test_() ->
                         port => 5555,
                         database => ~"kura_test",
                         user => ~"postgres",
-                        password => ~"root"
+                        password => "root"
                     },
                     Connection
                 )
@@ -193,9 +193,72 @@ password_location_test_() ->
             ]
         ]}.
 
-logs_in(Password) ->
-    Name = kura_pool_minato_password_test,
+password_handed_on_test_() ->
     Config = ?CONFIG,
+    [
+        ?_assertMatch(
+            {ok, #{password := Handed}}, kura_pool_minato:connection(Config#{password => Given})
+        )
+     || {Given, Handed} <- [
+            {{env, <<"PGä"/utf8>>}, {env, "PGä"}},
+            {{env, 'PGPASSWORD'}, {env, "PGPASSWORD"}},
+            {{file, 'secret.txt'}, {file, "secret.txt"}},
+            {"päss€", "päss€"},
+            {secret, ~"secret"}
+        ]
+    ].
+
+%% A password that is not text is refused by minato without its value; a
+%% conversion here would raise with the password in the stacktrace.
+password_not_text_test_() ->
+    Config = ?CONFIG,
+    [
+        ?_assertEqual(
+            {error, {invalid_option, password}},
+            kura_pool_minato:connection(Config#{password => Password})
+        )
+     || Password <- [improper(), [16#110000, $x], [~"sec", ret]]
+    ].
+
+improper() -> [$s, $e, $c | not_a_list()].
+
+-spec not_a_list() -> dynamic().
+not_a_list() -> ret.
+
+names_as_utf8_test() ->
+    Config = ?CONFIG,
+    ?assertMatch(
+        {ok, #{user := <<"användare€"/utf8>>, database := <<"bas€"/utf8>>}},
+        kura_pool_minato:connection(Config#{user => "användare€", database => "bas€"})
+    ).
+
+unicode_password_test() ->
+    Role = ~"kura_unicode_role",
+    Admin = kura_pool_minato_unicode_admin,
+    Config = ?CONFIG,
+    {ok, _} = kura_pool_minato:start_pool(Admin, Config#{pool_size => 1}),
+    try
+        admin(Admin, ~"DROP ROLE IF EXISTS kura_unicode_role"),
+        admin(Admin, ~"CREATE ROLE kura_unicode_role LOGIN PASSWORD 'päss€'"),
+        logs_in(Config#{user => Role}, "päss€")
+    after
+        admin(Admin, ~"DROP ROLE IF EXISTS kura_unicode_role"),
+        kura_pool_minato:stop_pool(Admin)
+    end.
+
+admin(Pool, SQL) ->
+    {ok, Holder, Token} = kura_pool_minato:checkout(Pool, #{timeout => 2000}),
+    try
+        ?assertMatch(#{}, kura_pool_minato:run(Holder, SQL, [], #{}))
+    after
+        kura_pool_minato:checkin(Pool, Token)
+    end.
+
+logs_in(Password) ->
+    logs_in(?CONFIG, Password).
+
+logs_in(Config, Password) ->
+    Name = kura_pool_minato_password_test,
     {ok, _Pid} = kura_pool_minato:start_pool(Name, Config#{pool_size => 1, password => Password}),
     try
         {ok, Holder, Token} = kura_pool_minato:checkout(Name, #{timeout => 2000}),
