@@ -180,12 +180,12 @@ undefined_is_null() ->
     Null = #{a => true, b => true, c => 7},
     ?assertMatch(
         #{rows := [Null]},
-        kura_driver_minato:query(kura_pool_minato, ?POOL, SQL, [undefined, null, 7], #{})
+        kura_driver_minato:query(kura_pool_minato, ?POOL, SQL, [undefined, undefined, 7], #{})
     ),
     {ok, Conn, Token} = kura_pool_minato:checkout(?POOL, #{}),
     try
         ?assertMatch(
-            #{rows := [Null]}, kura_driver_minato:query_on(Conn, SQL, [undefined, null, 7], #{})
+            #{rows := [Null]}, kura_driver_minato:query_on(Conn, SQL, [null, undefined, 7], #{})
         )
     after
         kura_pool_minato:checkin(?POOL, Token)

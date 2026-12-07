@@ -122,8 +122,11 @@ that stops reading costs the connection after the repo's `timeout`, which a
 -doc """
 Run a statement on a pool, or on the transaction this process is inside.
 
-A parameter that is `undefined` is sent as NULL, as `null` is, the way
-kura's write path reads it.
+A top-level parameter that is `undefined` is sent as NULL, as `null` is,
+the way kura's write path reads it. A predicate that lets NULL through,
+`$1 IS NULL OR owner_id = $1` or `IS NOT DISTINCT FROM $1`, then matches
+as it would for NULL, where it used to fail; check such a value before it
+is bound.
 
 Inside a transaction, a statement that ends it, or one run after it has ended,
 raises `error({kura_driver_minato, transaction_ended_by_statement})`.
