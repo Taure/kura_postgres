@@ -46,7 +46,9 @@ ensure_database_test_() ->
             {"the methods the server may ask for come from the config",
                 fun auth_comes_from_the_config/0},
             {"a config without a user connects as postgres", fun user_defaults_to_postgres/0},
-            {"a host given as a binary is connected to", fun host_as_a_binary/0}
+            {"a host given as a binary is connected to", fun host_as_a_binary/0},
+            {"a key nothing reads is refused before anything is connected to",
+                fun unknown_key_refused/0}
         ]}
     end}.
 
@@ -368,6 +370,15 @@ doubly_nested_raise() ->
 %%----------------------------------------------------------------------
 %% ensure_database/1
 %%----------------------------------------------------------------------
+
+unknown_key_refused() ->
+    ?assertEqual(
+        {error, {invalid_option, paramaters}},
+        kura_driver_minato:ensure_database(
+            config(#{database => made_database(), paramaters => #{}})
+        )
+    ),
+    ?assertNot(exists(made_database())).
 
 no_database_named() ->
     ?assertEqual(ok, kura_driver_minato:ensure_database(maps:remove(database, ?CONFIG))),

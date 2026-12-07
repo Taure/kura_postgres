@@ -93,16 +93,161 @@ a_pool_given_username_is_started_test() ->
 
 %% kura hands a pool module everything in the repo's config, and minato
 %% refuses a key it has no option by.
-what_is_not_a_connection_setting_stays_out_test() ->
+%% The flat `{kura, [{repo, Repo}]}` form hands a pool kura's whole
+%% environment, so every key kura documents there is passed over.
+kura_keys_skipped_test_() ->
+    Repo = kura_pool_minato_flat_repo,
+    Env = [
+        {repo, Repo},
+        {host, "localhost"},
+        {port, 5555},
+        {database, "kura_test"},
+        {user, "postgres"},
+        {password, "root"},
+        {query_cache_max_memory, 1000000},
+        {query_cache_max_entry_size, 1024},
+        {migration_lock_retry_interval, 50},
+        {migration_lock_timeout, 5000},
+        {migration_pool_ready_timeout, 1000},
+        {migration_pool_ready_interval, 10},
+        {max_page_size, 100},
+        {log, false},
+        {strict_locks, true},
+        {strict_assoc_cast, true},
+        {telemetry_error_detail, false},
+        {require_tenant, false},
+        {encryption_write_format, v2},
+        {queue_target, 50},
+        {queue_interval, 1000}
+    ],
+    {setup,
+        fun() ->
+            _ = application:load(kura),
+            Before = application:get_all_env(kura),
+            [ok = application:set_env(kura, Key, Value) || {Key, Value} <- Env],
+            Before
+        end,
+        fun(Before) ->
+            [ok = application:unset_env(kura, Key) || {Key, _Value} <- Env],
+            [ok = application:set_env(kura, Key, Value) || {Key, Value} <- Before]
+        end,
+        fun(_Before) ->
+            ?_test(begin
+                {ok, Connection} = kura_pool_minato:connection(kura_repo:config(Repo)),
+                ?assertEqual(
+                    #{
+                        host => "localhost",
+                        port => 5555,
+                        database => ~"kura_test",
+                        user => ~"postgres",
+                        password => ~"root"
+                    },
+                    Connection
+                )
+            end)
+        end}.
+
+unknown_key_refused_test_() ->
     Config = ?CONFIG,
-    {ok, Connection} = kura_pool_minato:connection(Config#{
-        max_page_size => 100,
-        log => true,
-        queue_target => 50,
-        queue_interval => 1000,
-        ~"a key that is no atom" => 1
+    [
+        ?_assertEqual(
+            {error, {invalid_option, Key}}, kura_pool_minato:connection(Config#{Key => 1})
+        )
+     || Key <- [paramaters, statement_timeout]
+    ].
+
+%% A map of secrets read the wrong way round has them as its keys.
+unknown_key_not_echoed_test_() ->
+    Config = ?CONFIG,
+    [
+        ?_assertEqual(
+            {error, {invalid_option, not_an_atom}}, kura_pool_minato:connection(Config#{Key => 1})
+        )
+     || Key <- [~"postgres://u:secret@h/db", {password, ~"secret"}, 7]
+    ].
+
+unknown_key_no_pool_test() ->
+    refused_before_starting(paramaters, #{paramaters => #{}}).
+
+password_location_test_() ->
+    Path = filename:join(
+        filename:basedir(user_cache, "kura_postgres"), os:getpid()
+    ),
+    Variable = "KURA_POSTGRES_TEST_PASSWORD",
+    {setup,
+        fun() ->
+            ok = filelib:ensure_dir(Path),
+            ok = file:write_file(Path, ~"root\n"),
+            true = os:putenv(Variable, "root")
+        end,
+        fun(_) ->
+            _ = file:delete(Path),
+            true = os:unsetenv(Variable)
+        end,
+        [
+            {Label, fun() -> logs_in(Where) end}
+         || {Label, Where} <- [
+                {"file", {file, Path}},
+                {"env as a string", {env, Variable}},
+                {"env as a binary", {env, list_to_binary(Variable)}}
+            ]
+        ]}.
+
+logs_in(Password) ->
+    Name = kura_pool_minato_password_test,
+    Config = ?CONFIG,
+    {ok, _Pid} = kura_pool_minato:start_pool(Name, Config#{pool_size => 1, password => Password}),
+    try
+        {ok, Holder, Token} = kura_pool_minato:checkout(Name, #{timeout => 2000}),
+        ?assertMatch(#{rows := [_]}, kura_pool_minato:run(Holder, ~"SELECT 1", [], #{})),
+        ok = kura_pool_minato:checkin(Name, Token)
+    after
+        kura_pool_minato:stop_pool(Name)
+    end.
+
+parameters_sent_test() ->
+    Name = kura_pool_minato_parameters_test,
+    Config = ?CONFIG,
+    {ok, _Pid} = kura_pool_minato:start_pool(Name, Config#{
+        pool_size => 1,
+        parameters => #{~"statement_timeout" => ~"1234", ~"client_encoding" => ~"utf8"}
     }),
-    ?assertEqual([database, host, password, port, user], lists:sort(maps:keys(Connection))).
+    try
+        {ok, Holder, Token} = kura_pool_minato:checkout(Name, #{timeout => 2000}),
+        ?assertMatch(
+            #{rows := [{~"1234ms"}]},
+            kura_pool_minato:run(Holder, ~"SHOW statement_timeout", [], #{})
+        ),
+        ok = kura_pool_minato:checkin(Name, Token)
+    after
+        kura_pool_minato:stop_pool(Name)
+    end.
+
+%% Sent in the clear, or read under an encoding or quoting kura does not write.
+parameters_refused_test_() ->
+    Config = ?CONFIG,
+    [
+        {Label,
+            ?_assertEqual(
+                {error, {invalid_option, parameters}},
+                kura_pool_minato:connection(Config#{parameters => Parameters})
+            )}
+     || {Label, Parameters} <- [
+            {"a list", [{~"statement_timeout", ~"5s"}]},
+            {"atom names", #{statement_timeout => ~"5s"}},
+            {"an integer value", #{~"statement_timeout" => 5}},
+            {"an empty name", #{~"" => ~"5s"}},
+            {"a NUL", #{~"search_path" => <<"public", 0>>}},
+            {"the password", #{~"password" => ~"secret"}},
+            {"the password in capitals", #{~"PASSWORD" => ~"secret"}},
+            {"the user", #{~"user" => ~"someone"}},
+            {"the database", #{~"database" => ~"other"}},
+            {"options", #{~"options" => ~"-c standard_conforming_strings=off"}},
+            {"another encoding", #{~"client_encoding" => ~"SQL_ASCII"}},
+            {"backslash escapes", #{~"standard_conforming_strings" => ~"off"}},
+            {"too many", #{integer_to_binary(N) => ~"1" || N <- lists:seq(1, 65)}}
+        ]
+    ].
 
 a_name_minato_keeps_for_itself_starts_no_pool_test_() ->
     [
@@ -125,6 +270,7 @@ the_settings_minato_takes_reach_it_test() ->
         ssl_options => [{verify, verify_peer}],
         channel_binding => require,
         auth => [scram_sha_256],
+        parameters => #{~"statement_timeout" => ~"5s", ~"standard_conforming_strings" => ~"on"},
         prepared_statements => 0,
         connect_timeout => 3000,
         timeout => 20000,

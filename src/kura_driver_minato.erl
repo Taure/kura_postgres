@@ -214,8 +214,8 @@ that config opens, as `kura_pool_minato:start_pool/2` reads it: the same host
 and credentials, TLS when it has `ssl => true`, and its `channel_binding` and
 `auth`. A server the pool would not log in to is not logged in to here.
 
-A config minato would refuse answers `{error, {invalid_option, Key}}` before
-anything is connected to. A config without a `user` connects as `postgres`.
+A config `kura_pool_minato:start_pool/2` would refuse answers
+`{error, {invalid_option, Key}}` before anything is connected to. A config without a `user` connects as `postgres`.
 """.
 -spec ensure_database(map()) -> ok | {error, term()}.
 ensure_database(Config) ->
