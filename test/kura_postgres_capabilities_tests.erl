@@ -305,16 +305,31 @@ runs(prepared_statements) ->
     end;
 runs(microsecond_timestamps) ->
     Micros = 1797667200123456,
-    SQL = ~"SELECT $1::timestamptz AS t",
+    Seen = {{2026, 12, 19}, {8, 0, 0}},
+    SQL = ~"SELECT $1::timestamptz AS t, $1::timestamptz AS s",
+    Exact = #{microsecond_columns => [~"t"]},
     ?assertMatch(
-        #{rows := [#{t := Micros}]},
-        kura_driver_minato:query(
-            kura_pool_minato, ?POOL, SQL, [Micros], #{datetime_format => microseconds}
-        )
+        #{rows := [#{t := Micros, s := Seen}]},
+        kura_driver_minato:query(kura_pool_minato, ?POOL, SQL, [Micros], Exact)
     ),
     ?assertMatch(
-        #{rows := [#{t := {{2026, 12, 19}, {8, 0, 0}}}]},
+        #{rows := [#{t := Seen, s := Seen}]},
         kura_driver_minato:query(kura_pool_minato, ?POOL, SQL, [Micros], #{})
+    ),
+    {ok, Holder, Token} = kura_pool_minato:checkout(?POOL, #{}),
+    try
+        ?assertMatch(
+            #{rows := [#{t := Micros, s := Seen}]},
+            kura_driver_minato:query_on(Holder, SQL, [Micros], Exact)
+        )
+    after
+        ok = kura_pool_minato:checkin(?POOL, Token)
+    end,
+    ?assertMatch(
+        #{rows := [#{t := Micros}]},
+        transaction(fun() ->
+            kura_driver_minato:query(kura_pool_minato, ?POOL, SQL, [Micros], Exact)
+        end)
     ),
     ok;
 runs(concurrent_indexes) ->
