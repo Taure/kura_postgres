@@ -580,7 +580,8 @@ capabilities_set() ->
         vector,
         transactions,
         savepoints,
-        prepared_statements
+        prepared_statements,
+        microsecond_timestamps
     ],
     ?assertEqual(ok, kura_capabilities:require(kura_pool_minato, Standard)),
     ?assertEqual(lists:sort(Standard), lists:sort(kura_pool_minato:capabilities())).

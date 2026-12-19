@@ -303,6 +303,20 @@ runs(prepared_statements) ->
     after
         ok = kura_pool_minato:checkin(?POOL, Token)
     end;
+runs(microsecond_timestamps) ->
+    Micros = 1797667200123456,
+    SQL = ~"SELECT $1::timestamptz AS t",
+    ?assertMatch(
+        #{rows := [#{t := Micros}]},
+        kura_driver_minato:query(
+            kura_pool_minato, ?POOL, SQL, [Micros], #{datetime_format => microseconds}
+        )
+    ),
+    ?assertMatch(
+        #{rows := [#{t := {{2026, 12, 19}, {8, 0, 0}}}]},
+        kura_driver_minato:query(kura_pool_minato, ?POOL, SQL, [Micros], #{})
+    ),
+    ok;
 runs(concurrent_indexes) ->
     Index = <<(table())/binary, "_concurrent">>,
     #{command := create} = query(
