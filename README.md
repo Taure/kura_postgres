@@ -149,7 +149,8 @@ run with `numeric_format => binary` in its driver options, as
 [returning, jsonb, arrays, advisory_locks, listen_notify,
  select_for_update_skip_locked, row_locks, distinct_on, cursors,
  partial_indexes, window_functions, full_text_search, vector,
- transactions, savepoints, prepared_statements, concurrent_indexes]
+ transactions, savepoints, prepared_statements, concurrent_indexes,
+ microsecond_timestamps]
 ```
 
 That is every standard capability of `kura_capabilities`.
