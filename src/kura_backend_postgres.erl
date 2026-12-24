@@ -30,12 +30,36 @@ of its own; nothing here stops it.
     capability_model/0
 ]).
 
+-doc """
+The pool module kura starts for the repo.
+
+```erlang
+1> kura_backend_postgres:pool_module().
+kura_pool_minato
+```
+""".
 -spec pool_module() -> module().
 pool_module() -> kura_pool_minato.
 
+-doc """
+The driver module kura runs the repo's statements through.
+
+```erlang
+1> kura_backend_postgres:driver_module().
+kura_driver_minato
+```
+""".
 -spec driver_module() -> module().
 driver_module() -> kura_driver_minato.
 
+-doc """
+The dialect module kura compiles the repo's queries with.
+
+```erlang
+1> kura_backend_postgres:dialect().
+kura_dialect_pg
+```
+""".
 -spec dialect() -> module().
 dialect() -> kura_dialect_pg.
 
