@@ -20,6 +20,7 @@ with_pool_test_() ->
             {"behaviour declares kura_capabilities", fun capabilities_behaviour_declared/0},
             {"capabilities lists the standard PG feature set", fun capabilities_set/0},
             {"checkout returns a usable connection", fun checkout_returns_conn/0},
+            {"stats reports the pool size and a checked-out connection", fun stats_counts/0},
             {"with_conn runs the fun and checks back in", fun with_conn_roundtrip/0},
             {"sequential checkouts reuse a connection from the pool", fun sequential_checkouts/0},
             {"give_away transfers ownership to another process", fun give_away_transfers/0},
@@ -585,6 +586,60 @@ capabilities_set() ->
     ],
     ?assertEqual(ok, kura_capabilities:require(kura_pool_minato, Standard)),
     ?assertEqual(lists:sort(Standard), lists:sort(kura_pool_minato:capabilities())).
+
+stats_counts() ->
+    {ok, _Conn, Token} = kura_pool_minato:checkout(?POOL, #{}),
+    try
+        {ok, #{size := Size, idle := Idle, in_use := InUse, waiting := Waiting}} =
+            kura_pool_minato:stats(?POOL),
+        ?assertEqual(2, Size),
+        ?assert(InUse >= 1),
+        ?assert(Idle + InUse =< Size),
+        ?assertEqual(0, Waiting)
+    after
+        ok = kura_pool_minato:checkin(?POOL, Token)
+    end.
+
+stats_without_a_pool_test() ->
+    ?assertEqual({error, no_pool}, kura_pool_minato:stats(kura_pool_minato_absent)).
+
+stats_of_a_silent_pool_times_out_test_() ->
+    {timeout, 15, fun() ->
+        ?assertEqual(
+            {error, timeout},
+            stats_from(fun() ->
+                receive
+                    stop -> ok
+                end
+            end)
+        )
+    end}.
+
+stats_of_a_pool_shutting_down_test() ->
+    ?assertEqual({error, no_pool}, stats_from(exiting(shutdown))).
+
+stats_of_a_pool_shut_down_with_a_reason_test() ->
+    ?assertEqual({error, no_pool}, stats_from(exiting({shutdown, stopping}))).
+
+stats_of_a_pool_stopping_normally_test() ->
+    ?assertEqual({error, no_pool}, stats_from(exiting(normal))).
+
+exiting(Reason) ->
+    fun() ->
+        receive
+            {'$gen_call', _From, stats} -> exit(Reason)
+        end
+    end.
+
+stats_from(Body) ->
+    Name = kura_pool_minato_stand_in,
+    Pid = spawn(Body),
+    true = register(Name, Pid),
+    try
+        kura_pool_minato:stats(Name)
+    after
+        exit(Pid, kill)
+    end.
 
 checkout_returns_conn() ->
     {ok, Conn, Token} = kura_pool_minato:checkout(?POOL, #{}),
