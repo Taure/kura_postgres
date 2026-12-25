@@ -20,6 +20,7 @@ with_pool_test_() ->
             {"behaviour declares kura_capabilities", fun capabilities_behaviour_declared/0},
             {"capabilities lists the standard PG feature set", fun capabilities_set/0},
             {"checkout returns a usable connection", fun checkout_returns_conn/0},
+            {"stats reports the pool size and a checked-out connection", fun stats_counts/0},
             {"with_conn runs the fun and checks back in", fun with_conn_roundtrip/0},
             {"sequential checkouts reuse a connection from the pool", fun sequential_checkouts/0},
             {"give_away transfers ownership to another process", fun give_away_transfers/0},
@@ -585,6 +586,22 @@ capabilities_set() ->
     ],
     ?assertEqual(ok, kura_capabilities:require(kura_pool_minato, Standard)),
     ?assertEqual(lists:sort(Standard), lists:sort(kura_pool_minato:capabilities())).
+
+stats_counts() ->
+    {ok, _Conn, Token} = kura_pool_minato:checkout(?POOL, #{}),
+    try
+        {ok, #{size := Size, idle := Idle, in_use := InUse, waiting := Waiting}} =
+            kura_pool_minato:stats(?POOL),
+        ?assertEqual(2, Size),
+        ?assert(InUse >= 1),
+        ?assert(Idle + InUse =< Size),
+        ?assertEqual(0, Waiting)
+    after
+        ok = kura_pool_minato:checkin(?POOL, Token)
+    end.
+
+stats_without_a_pool_test() ->
+    ?assertEqual({error, no_pool}, kura_pool_minato:stats(kura_pool_minato_absent)).
 
 checkout_returns_conn() ->
     {ok, Conn, Token} = kura_pool_minato:checkout(?POOL, #{}),
