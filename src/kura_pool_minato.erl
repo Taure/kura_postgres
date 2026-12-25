@@ -348,7 +348,9 @@ stop_pool(Name) ->
 -doc """
 The pool's size and how many connections are idle, in use and waited for,
 from `minato:stats/1`. `in_use` is what minato calls `borrowed`. A pool that
-is not running returns `{error, no_pool}`.
+is not running, or stops while it is asked, returns `{error, no_pool}`. A
+pool that does not answer within minato's 5 second call timeout returns
+`{error, timeout}`.
 """.
 -spec stats(kura_pool:name()) ->
     {ok, #{
@@ -357,13 +359,17 @@ is not running returns `{error, no_pool}`.
         in_use := non_neg_integer(),
         waiting := non_neg_integer()
     }}
-    | {error, no_pool}.
+    | {error, no_pool | timeout}.
 stats(Name) ->
     try minato:stats(Name) of
         #{size := Size, idle := Idle, borrowed := Borrowed, waiting := Waiting} ->
             {ok, #{size => Size, idle => Idle, in_use => Borrowed, waiting => Waiting}}
     catch
-        exit:{noproc, _} -> {error, no_pool}
+        exit:{timeout, _} -> {error, timeout};
+        exit:{noproc, _} -> {error, no_pool};
+        exit:{normal, _} -> {error, no_pool};
+        exit:{shutdown, _} -> {error, no_pool};
+        exit:{{shutdown, _}, _} -> {error, no_pool}
     end.
 
 -doc """

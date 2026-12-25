@@ -603,6 +603,44 @@ stats_counts() ->
 stats_without_a_pool_test() ->
     ?assertEqual({error, no_pool}, kura_pool_minato:stats(kura_pool_minato_absent)).
 
+stats_of_a_silent_pool_times_out_test_() ->
+    {timeout, 15, fun() ->
+        ?assertEqual(
+            {error, timeout},
+            stats_from(fun() ->
+                receive
+                    stop -> ok
+                end
+            end)
+        )
+    end}.
+
+stats_of_a_pool_shutting_down_test() ->
+    ?assertEqual({error, no_pool}, stats_from(exiting(shutdown))).
+
+stats_of_a_pool_shut_down_with_a_reason_test() ->
+    ?assertEqual({error, no_pool}, stats_from(exiting({shutdown, stopping}))).
+
+stats_of_a_pool_stopping_normally_test() ->
+    ?assertEqual({error, no_pool}, stats_from(exiting(normal))).
+
+exiting(Reason) ->
+    fun() ->
+        receive
+            {'$gen_call', _From, stats} -> exit(Reason)
+        end
+    end.
+
+stats_from(Body) ->
+    Name = kura_pool_minato_stand_in,
+    Pid = spawn(Body),
+    true = register(Name, Pid),
+    try
+        kura_pool_minato:stats(Name)
+    after
+        exit(Pid, kill)
+    end.
+
 checkout_returns_conn() ->
     {ok, Conn, Token} = kura_pool_minato:checkout(?POOL, #{}),
     try
